@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Neon Survivors</title>
+<script src="https://sdk.crazygames.com/crazygames-sdk-v2.js"></script>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#050510;font-family:'Segoe UI',Arial,sans-serif;color:#eaf6ff;-webkit-user-select:none;user-select:none;touch-action:none}
+  #game{position:absolute;inset:0;display:block}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,5,20,.82);z-index:10;text-align:center;padding:20px}
+  .hidden{display:none!important}
+  h1{font-size:clamp(34px,8vw,64px);letter-spacing:2px;color:#0ff;text-shadow:0 0 18px #0ff,0 0 46px #f0f}
+  .sub{margin-top:10px;color:#b9c8ff;font-size:clamp(14px,3.5vw,18px);line-height:1.55;max-width:520px}
+  .btn{margin-top:22px;background:linear-gradient(90deg,#00e5ff,#ff2fd6);color:#fff;border:none;border-radius:999px;padding:14px 42px;font-size:20px;font-weight:700;cursor:pointer;box-shadow:0 0 22px rgba(0,229,255,.55)}
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:transparent;border:2px solid #0ff;color:#0ff;box-shadow:none;font-size:16px;padding:10px 28px}
+  #hud{position:absolute;top:0;left:0;right:0;padding:10px 14px;z-index:5;pointer-events:none}
+  .barWrap{background:rgba(255,255,255,.14);border-radius:999px;height:14px;overflow:hidden;margin-bottom:6px}
+  #hpBar{height:100%;background:linear-gradient(90deg,#ff3860,#ff7a59);width:100%;transition:width .15s}
+  #xpBar{height:100%;background:linear-gradient(90deg,#00e5ff,#7c4dff);width:0%;transition:width .15s}
+  .barWrap.xp{height:10px}
+  #stats{display:flex;gap:16px;font-size:15px;font-weight:600;text-shadow:0 1px 4px #000;flex-wrap:wrap}
+  #stats span b{color:#0ff}
+  .cards{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:20px;max-width:720px}
+  .card{background:#12122e;border:2px solid #2de2ff;border-radius:14px;padding:18px 16px;width:200px;cursor:pointer;text-align:center}
+  .card:hover{background:#1a1a44}
+  .card .icon{font-size:34px}
+  .card .name{font-weight:700;margin:8px 0 6px;font-size:17px;color:#0ff}
+  .card .desc{font-size:13px;color:#b9c8ff;line-height:1.45}
+  #joy{position:absolute;width:110px;height:110px;border:2px solid rgba(0,255,255,.35);border-radius:50%;z-index:6;display:none;pointer-events:none}
+  #joyKnob{position:absolute;width:48px;height:48px;background:rgba(0,255,255,.45);border-radius:50%;left:31px;top:31px}
+  .scoreBig{font-size:clamp(22px,5vw,32px);margin-top:12px}
+  .scoreBig b{color:#ffd54a}
+  #adNote{margin-top:8px;font-size:12px;color:#8fa3d9}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="barWrap"><div id="hpBar"></div></div>
+  <div class="barWrap xp"><div id="xpBar"></div></div>
+  <div id="stats">
+    <span>⏱ <b id="stTime">0:00</b></span>
+    <span>💀 <b id="stKills">0</b></span>
+    <span>⭐ Lv <b id="stLevel">1</b></span>
+    <span>🏆 Best <b id="stBest">0:00</b></span>
+  </div>
+</div>
+
+<div id="startScreen" class="overlay">
+  <h1>NEON SURVIVORS</h1>
+  <p class="sub">Move. Your weapon fires on its own.<br>Survive the swarm, grab XP gems, level up and get stronger.<br><br>🖥 WASD / Arrow keys &nbsp;·&nbsp; 📱 Drag to move</p>
+  <button class="btn" id="btnStart">▶ PLAY</button>
+  <p id="adNote">Prototype v1.1 · CrazyGames SDK integrated — real ads only run on CrazyGames</p>
+</div>
+
+<div id="levelScreen" class="overlay hidden">
+  <h1 style="font-size:clamp(26px,6vw,40px)">LEVEL UP!</h1>
+  <p class="sub">Choose one upgrade</p>
+  <div class="cards" id="cards"></div>
+</div>
+
+<div id="overScreen" class="overlay hidden">
+  <h1 style="color:#ff3860;text-shadow:0 0 18px #ff3860">GAME OVER</h1>
+  <p class="scoreBig">Survived <b id="ovTime">0:00</b> · Kills <b id="ovKills">0</b> · Level <b id="ovLevel">1</b></p>
+  <button class="btn" id="btnRevive">📺 Watch Ad to Revive</button>
+  <button class="btn ghost" id="btnRestart">↻ Play Again</button>
+  <p id="adNote2" class="sub" style="font-size:12px"></p>
+</div>
+
+<div id="joy"><div id="joyKnob"></div></div>
+
+<script>
+"use strict";
+// ---------- CrazyGames SDK v2 (falls back to simulated ads off-platform) ----------
+window.NeonAds = (function(){
+  let sdkReady = false;
+  try {
+    if (window.CrazyGames && window.CrazyGames.SDK) {
+      window.CrazyGames.SDK.init().then(()=>{ sdkReady = true;
+        try{ window.CrazyGames.SDK.game.sdkGameLoadingFinished(); }catch(e){}
+      }).catch(()=>{ sdkReady = false; });
+    }
+  } catch(e){ sdkReady = false; }
+  function cg(){ return sdkReady && window.CrazyGames && window.CrazyGames.SDK; }
+  return {
+    gameplayStart(){ if(cg()){ try{ window.CrazyGames.SDK.game.gameplayStart(); }catch(e){} } },
+    gameplayStop(){ if(cg()){ try{ window.CrazyGames.SDK.game.gameplayStop(); }catch(e){} } },
+    requestRewarded(cb){
+      if(cg() && window.CrazyGames.SDK.ad){
+        let done=false; const finish=v=>{ if(!done){ done=true; cb(v); } };
+        try{ window.CrazyGames.SDK.ad.requestAd({adType:'rewarded'},
+          { adStarted(){}, adFinished(){ finish(true); }, adError(){ finish(false); } });
+        }catch(e){ finish(false); }
+        setTimeout(()=>{ /* if SDK never calls back, do not soft-lock the player */ }, 30000);
+      } else { setTimeout(()=>cb(true), 600); }
+    },
+    requestInterstitial(cb){
+      if(cg() && window.CrazyGames.SDK.ad){
+        let done=false; const finish=()=>{ if(!done){ done=true; if(cb) cb(); } };
+        try{ window.CrazyGames.SDK.ad.requestAd({adType:'midgame'},
+          { adStarted(){}, adFinished(){ finish(); }, adError(){ finish(); } });
+        }catch(e){ finish(); }
+      } else if(cb) cb();
+    }
+  };
+})();
+
+// ---------- Setup ----------
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+let W=0,H=0;
+function resize(){ W=cv.width=innerWidth; H=cv.height=innerHeight; }
+addEventListener('resize', resize); resize();
+
+const TAU = Math.PI*2;
+const rand=(a,b)=>a+Math.random()*(b-a);
+const dist2=(a,b)=>{const dx=a.x-b.x,dy=a.y-b.y;return dx*dx+dy*dy;};
+function fmt(t){ t=Math.floor(t); return Math.floor(t/60)+":"+String(t%60).padStart(2,"0"); }
+
+// ---------- State ----------
+let state='menu'; // menu | playing | levelup | over
+let player, enemies, bullets, gems, parts, keys={}, joyVec=null;
+let timeAlive, kills, spawnTimer, shake, reviveUsed;
+let best = +(localStorage.getItem('neonBest')||0);
+document.getElementById('stBest').textContent = fmt(best);
+
+const UPGRADES = [
+  {icon:'🔫', name:'Rapid Fire',   desc:'+18% fire rate',        apply:p=>p.fireRate*=0.85},
+  {icon:'💥', name:'Heavy Rounds', desc:'+25% bullet damage',    apply:p=>p.damage*=1.25},
+  {icon:'👟', name:'Swift Boots',  desc:'+12% move speed',       apply:p=>p.speed*=1.12},
+  {icon:'❤️', name:'Vitality',     desc:'+25 max HP and heal 25',apply:p=>{p.maxHp+=25;p.hp=Math.min(p.maxHp,p.hp+25);}},
+  {icon:'🎯', name:'Split Shot',   desc:'+1 projectile per shot',apply:p=>p.shots+=1},
+  {icon:'🧲', name:'Magnet Field', desc:'+60% XP pickup radius', apply:p=>p.magnet*=1.6},
+  {icon:'🛡️', name:'Regen Plating',desc:'Regenerate +0.8 HP/s',  apply:p=>p.regen+=0.8},
+  {icon:'⚡', name:'Overclock',    desc:'+10% speed, +10% fire rate', apply:p=>{p.speed*=1.10;p.fireRate*=0.90;}},
+];
+
+function reset(){
+  player = {x:W/2,y:H/2,r:14,hp:100,maxHp:100,speed:235,damage:12,fireRate:0.32,shots:1,magnet:70,regen:0,level:1,xp:0,xpNext:5,fireCd:0,hitCd:0};
+  enemies=[]; bullets=[]; gems=[]; parts=[];
+  timeAlive=0; kills=0; spawnTimer=0; shake=0; reviveUsed=false; joyVec=null;
+}
+
+function spawnEnemy(){
+  const ang = rand(0,TAU), d = Math.max(W,H)*0.62;
+  const x = player.x+Math.cos(ang)*d, y = player.y+Math.sin(ang)*d;
+  const t = timeAlive;
+  const roll = Math.random();
+  let e;
+  if (roll < 0.12 && t>45)      e={kind:'tank', r:26, hp:90+t*1.2, speed:52, dmg:18, xp:5, color:'#ff2fd6'};
+  else if (roll < 0.42 && t>20) e={kind:'fast', r:10, hp:14+t*0.35, speed:148, dmg:8, xp:1, color:'#ffd54a'};
+  else                          e={kind:'basic',r:15, hp:26+t*0.6, speed:88, dmg:12, xp:1, color:'#ff3860'};
+  e.x=x; e.y=y; e.hit=0;
+  enemies.push(e);
+}
+
+function burst(x,y,color,n){
+  for(let i=0;i<n;i++){ const a=rand(0,TAU),s=rand(40,220);
+    parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.25,.6),max:.6,color,r:rand(1.5,3.5)}); }
+}
+
+function shoot(dt){
+  player.fireCd -= dt;
+  if(player.fireCd>0 || !enemies.length) return;
+  let target=null, bd=1e18;
+  for(const e of enemies){ const d=dist2(player,e); if(d<bd){bd=d;target=e;} }
+  if(!target) return;
+  player.fireCd = player.fireRate;
+  const base = Math.atan2(target.y-player.y, target.x-player.x);
+  for(let i=0;i<player.shots;i++){
+    const off = (i-(player.shots-1)/2)*0.14;
+    bullets.push({x:player.x,y:player.y,vx:Math.cos(base+off)*560,vy:Math.sin(base+off)*560,dmg:player.damage,life:0.9});
+  }
+}
+
+function gainXp(v){
+  player.xp += v;
+  if(player.xp >= player.xpNext){
+    player.xp -= player.xpNext; player.level++;
+    player.xpNext = Math.floor(player.xpNext*1.45)+2;
+    levelUp();
+  }
+}
+
+function levelUp(){
+  state='levelup'; NeonAds.gameplayStop();
+  const pool=[...UPGRADES].sort(()=>Math.random()-0.5).slice(0,3);
+  const wrap=document.getElementById('cards'); wrap.innerHTML='';
+  for(const u of pool){
+    const d=document.createElement('div'); d.className='card';
+    d.innerHTML=`<div class="icon">${u.icon}</div><div class="name">${u.name}</div><div class="desc">${u.desc}</div>`;
+    d.onclick=()=>{ u.apply(player); document.getElementById('levelScreen').classList.add('hidden');
+      state='playing'; NeonAds.gameplayStart(); };
+    wrap.appendChild(d);
+  }
+  document.getElementById('levelScreen').classList.remove('hidden');
+}
+
+function gameOver(){
+  state='over'; NeonAds.gameplayStop();
+  if(timeAlive>best){ best=Math.floor(timeAlive); localStorage.setItem('neonBest',best); }
+  document.getElementById('stBest').textContent=fmt(best);
+  document.getElementById('ovTime').textContent=fmt(timeAlive);
+  document.getElementById('ovKills').textContent=kills;
+  document.getElementById('ovLevel').textContent=player.level;
+  document.getElementById('btnRevive').style.display = reviveUsed ? 'none':'block';
+  document.getElementById('adNote2').textContent = reviveUsed ? '' : 'Prototype: revive is instant. Live version plays a rewarded ad here.';
+  document.getElementById('overScreen').classList.remove('hidden');
+}
+
+// ---------- Input ----------
+addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true; if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) e.preventDefault(); });
+addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
+const joy=document.getElementById('joy'), knob=document.getElementById('joyKnob');
+let joyId=null, joyCx=0, joyCy=0;
+cv.addEventListener('touchstart',e=>{ const t=e.changedTouches[0]; joyId=t.identifier; joyCx=t.clientX; joyCy=t.clientY;
+  joy.style.display='block'; joy.style.left=(joyCx-55)+'px'; joy.style.top=(joyCy-55)+'px'; e.preventDefault(); },{passive:false});
+cv.addEventListener('touchmove',e=>{ for(const t of e.changedTouches){ if(t.identifier===joyId){
+  let dx=t.clientX-joyCx, dy=t.clientY-joyCy; const m=Math.hypot(dx,dy);
+  if(m>40){ dx=dx/m*40; dy=dy/m*40; }
+  knob.style.left=(31+dx)+'px'; knob.style.top=(31+dy)+'px';
+  joyVec = m>8 ? {x:dx/40, y:dy/40} : null; } } e.preventDefault(); },{passive:false});
+function joyEnd(e){ for(const t of e.changedTouches){ if(t.identifier===joyId){ joyId=null; joyVec=null; joy.style.display='none'; knob.style.left='31px'; knob.style.top='31px'; } } }
+cv.addEventListener('touchend',joyEnd); cv.addEventListener('touchcancel',joyEnd);
+
+// ---------- Update ----------
+function update(dt){
+  timeAlive += dt;
+  // movement
+  let mx=0,my=0;
+  if(keys['w']||keys['arrowup']) my-=1;
+  if(keys['s']||keys['arrowdown']) my+=1;
+  if(keys['a']||keys['arrowleft']) mx-=1;
+  if(keys['d']||keys['arrowright']) mx+=1;
+  if(joyVec){ mx=joyVec.x; my=joyVec.y; }
+  const m=Math.hypot(mx,my);
+  if(m>0.01){ mx/=Math.max(1,m); my/=Math.max(1,m); player.x+=mx*player.speed*dt; player.y+=my*player.speed*dt; }
+  player.x=Math.max(player.r,Math.min(W-player.r,player.x));
+  player.y=Math.max(player.r,Math.min(H-player.r,player.y));
+  if(player.regen>0) player.hp=Math.min(player.maxHp, player.hp+player.regen*dt);
+  player.hitCd-=dt;
+
+  // spawning: faster and tougher over time
+  spawnTimer-=dt;
+  const interval=Math.max(0.28, 1.15 - timeAlive*0.008);
+  if(spawnTimer<=0){ spawnTimer=interval; spawnEnemy(); if(timeAlive>90 && Math.random()<0.5) spawnEnemy(); }
+
+  shoot(dt);
+
+  // bullets
+  for(let i=bullets.length-1;i>=0;i--){ const b=bullets[i];
+    b.x+=b.vx*dt; b.y+=b.vy*dt; b.life-=dt;
+    if(b.life<=0){ bullets.splice(i,1); continue; }
+    for(let j=enemies.length-1;j>=0;j--){ const e=enemies[j];
+      const rr=e.r+5;
+      if(Math.abs(b.x-e.x)<rr && Math.abs(b.y-e.y)<rr && dist2(b,e)<rr*rr){
+        e.hp-=b.dmg; e.hit=0.08; bullets.splice(i,1);
+        burst(b.x,b.y,'#9be7ff',3);
+        if(e.hp<=0){ kills++; burst(e.x,e.y,e.color,14);
+          for(let g=0;g<e.xp;g++) gems.push({x:e.x+rand(-10,10),y:e.y+rand(-10,10),r:5});
+          enemies.splice(j,1); }
+        break; } }
+  }
+
+  // enemies
+  for(const e of enemies){
+    const a=Math.atan2(player.y-e.y, player.x-e.x);
+    e.x+=Math.cos(a)*e.speed*dt; e.y+=Math.sin(a)*e.speed*dt; e.hit-=dt;
+    const rr=e.r+player.r;
+    if(dist2(e,player)<rr*rr && player.hitCd<=0){
+      player.hp-=e.dmg; player.hitCd=0.55; shake=6; burst(player.x,player.y,'#ff3860',10);
+      if(player.hp<=0){ player.hp=0; updateHud(); gameOver(); return; }
+    }
+  }
+
+  // gems
+  for(let i=gems.length-1;i>=0;i--){ const g=gems[i];
+    const d=Math.sqrt(dist2(g,player));
+    if(d<player.magnet){ const a=Math.atan2(player.y-g.y,player.x-g.x); const pull=340*dt; g.x+=Math.cos(a)*pull; g.y+=Math.sin(a)*pull; }
+    if(d<player.r+8){ gems.splice(i,1); gainXp(1); if(state!=='playing') return; }
+  }
+
+  // particles
+  for(let i=parts.length-1;i>=0;i--){ const p=parts[i];
+    p.x+=p.vx*dt; p.y+=p.vy*dt; p.life-=dt; if(p.life<=0) parts.splice(i,1); }
+
+  shake=Math.max(0,shake-30*dt);
+  updateHud();
+}
+
+function updateHud(){
+  document.getElementById('hpBar').style.width=Math.max(0,player.hp/player.maxHp*100)+'%';
+  document.getElementById('xpBar').style.width=(player.xp/player.xpNext*100)+'%';
+  document.getElementById('stTime').textContent=fmt(timeAlive);
+  document.getElementById('stKills').textContent=kills;
+  document.getElementById('stLevel').textContent=player.level;
+}
+
+// ---------- Draw ----------
+function draw(){
+  ctx.fillStyle='#050510'; ctx.fillRect(0,0,W,H);
+  // grid
+  ctx.strokeStyle='rgba(60,60,160,.18)'; ctx.lineWidth=1; ctx.beginPath();
+  const gs=56, ox=player?-(player.x%gs):0, oy=player?-(player.y%gs):0;
+  for(let x=ox;x<W;x+=gs){ ctx.moveTo(x,0); ctx.lineTo(x,H); }
+  for(let y=oy;y<H;y+=gs){ ctx.moveTo(0,y); ctx.lineTo(W,y); }
+  ctx.stroke();
+  if(!player) return;
+  ctx.save();
+  if(shake>0) ctx.translate(rand(-shake,shake),rand(-shake,shake));
+  // gems
+  for(const g of gems){ ctx.fillStyle='#00e5ff'; ctx.shadowColor='#00e5ff'; ctx.shadowBlur=10;
+    ctx.beginPath(); ctx.arc(g.x,g.y,g.r,0,TAU); ctx.fill(); }
+  ctx.shadowBlur=0;
+  // bullets
+  ctx.fillStyle='#ffe082';
+  for(const b of bullets){ ctx.beginPath(); ctx.arc(b.x,b.y,4,0,TAU); ctx.fill(); }
+  // enemies
+  for(const e of enemies){
+    ctx.fillStyle = e.hit>0 ? '#ffffff' : e.color;
+    ctx.shadowColor=e.color; ctx.shadowBlur=12;
+    ctx.beginPath();
+    const n = e.kind==='tank'?6 : e.kind==='fast'?4 : 3;
+    for(let i=0;i<n;i++){ const a=i/n*TAU + timeAlive*1.2;
+      const px=e.x+Math.cos(a)*e.r, py=e.y+Math.sin(a)*e.r;
+      i?ctx.lineTo(px,py):ctx.moveTo(px,py); }
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.shadowBlur=0;
+  // player
+  ctx.fillStyle = player.hitCd>0.3 ? '#ffffff' : '#2de2ff';
+  ctx.shadowColor='#2de2ff'; ctx.shadowBlur=20;
+  ctx.beginPath(); ctx.arc(player.x,player.y,player.r,0,TAU); ctx.fill();
+  ctx.shadowBlur=0;
+  ctx.fillStyle='#050510';
+  ctx.beginPath(); ctx.arc(player.x,player.y,6,0,TAU); ctx.fill();
+  // particles
+  for(const p of parts){ ctx.globalAlpha=Math.max(0,p.life/p.max); ctx.fillStyle=p.color;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,TAU); ctx.fill(); }
+  ctx.globalAlpha=1;
+  ctx.restore();
+}
+
+// ---------- Loop ----------
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(0.033,(now-last)/1000); last=now;
+  if(state==='playing') update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- Buttons ----------
+function startGame(){
+  reset();
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('overScreen').classList.add('hidden');
+  document.getElementById('hud').classList.remove('hidden');
+  state='playing'; NeonAds.gameplayStart(); updateHud();
+}
+document.getElementById('btnStart').onclick=startGame;
+document.getElementById('btnRestart').onclick=()=>{ NeonAds.requestInterstitial(startGame); };
+document.getElementById('btnRevive').onclick=()=>{
+  NeonAds.requestRewarded(ok=>{ if(!ok) return;
+    reviveUsed=true; player.hp=player.maxHp*0.6;
+    burst(player.x,player.y,'#2de2ff',30);
+    enemies = enemies.filter(e=>dist2(e,player)>220*220);
+    document.getElementById('overScreen').classList.add('hidden');
+    state='playing'; NeonAds.gameplayStart(); });
+};
+reset();
+</script>
+</body>
+</html>
