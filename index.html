@@ -92,7 +92,7 @@
     <span>💀 Best Kills <b id="recKills">0</b></span>
     <span>🏅 Best Score <b id="recScore">0</b></span>
   </div>
-  <p id="adNote">Neon Survivors v2.2 · CrazyGames SDK integrated — real ads only run on CrazyGames</p>
+  <p id="adNote">Neon Survivors v2.3 · CrazyGames SDK integrated — real ads only run on CrazyGames</p>
 </div>
 
 <div id="levelScreen" class="overlay hidden">
@@ -368,6 +368,7 @@ let state='menu'; // menu | playing | levelup | paused | over
 let player=null, enemies=[], gems=[], heals=[], keys={}, joyVec=null;
 let timeAlive=0, kills=0, score=0, combo=0, comboTimer=0, bestCombo=0;
 let spawnTimer=0, shake=0, reviveUsed=false, bossRef=null, bossTimer=120, nextSwarm=30, flashT=0, swarmMult=1, lastBossT=-999, bossSpawned=0;
+let dmgWindow=[]; // v2.3 burst guard: recent player damage events {t, d} within a rolling 1s window
 let records = {
   time:+(localStorage.getItem('neonBestTime')||localStorage.getItem('neonBest')||0),
   kills:+(localStorage.getItem('neonBestKills')||0),
@@ -405,7 +406,7 @@ const UPGRADES = [
 ];
 
 function reset(){
-  player = {x:W/2,y:H/2,r:14,hp:100,maxHp:100,speed:238,damage:13.8,fireRate:0.32,shots:1,pierce:0,
+  player = {x:W/2,y:H/2,r:14,hp:120,maxHp:120,speed:238,damage:13.8,fireRate:0.32,shots:1,pierce:0,
     magnet:72,regen:0,level:1,xp:0,xpNext:3,fireCd:0,hitCd:0,
     critChance:0.05,critMult:2,blades:0,bladeAng:0,
     dashCd:0,dashCdMax:2.5,dashTime:0,dashDirX:1,dashDirY:0,dashDamage:0,lastMoveX:1,lastMoveY:0,
@@ -413,7 +414,7 @@ function reset(){
   enemies=[]; gems=[]; heals=[];
   bulletPool.clear(); eprojPool.clear(); partPool.clear(); textPool.clear();
   timeAlive=0; kills=0; score=0; combo=0; comboTimer=0; bestCombo=0;
-  spawnTimer=0; shake=0; reviveUsed=false; bossRef=null; bossTimer=120; nextSwarm=30; flashT=0; swarmMult=1; lastBossT=-999; bossSpawned=0;
+  spawnTimer=0; shake=0; reviveUsed=false; bossRef=null; bossTimer=120; nextSwarm=30; flashT=0; swarmMult=1; lastBossT=-999; bossSpawned=0; dmgWindow=[];
 }
 
 // ---------- FX helpers ----------
@@ -446,7 +447,7 @@ const ENEMY_DEFS = {
   basic:   {r:15, hp:26, speed:90,  dmg:10, xp:1, spr:'basic'},
   fast:    {r:10, hp:14, speed:152, dmg:7,  xp:1, spr:'fast'},
   tank:    {r:26, hp:95, speed:52,  dmg:16, xp:5, spr:'tank'},
-  dasher:  {r:14, hp:34, speed:96,  dmg:12, xp:2, spr:'dasher'},
+  dasher:  {r:14, hp:34, speed:96,  dmg:9,  xp:2, spr:'dasher'},
   splitter:{r:19, hp:44, speed:74,  dmg:10, xp:2, spr:'splitter'},
   small:   {r:9,  hp:10, speed:138, dmg:5,  xp:1, spr:'small'},
   spitter: {r:15, hp:36, speed:82,  dmg:9,  xp:3, spr:'spitter'},
@@ -467,17 +468,19 @@ function makeEnemy(kind,x,y,elite){
     hit:0, touchCd:0, elite:!!elite, state:0, stateT:0, fireCd:rand(1.2,2.4), strafe:Math.random()<0.5?1:-1,
     teleX:0, teleY:0, atkCd:rand(2.5,3.5), seed:rand(0,TAU)};
   if(elite){ e.r*=1.55; e.hp*=6; e.maxHp*=6; e.speed*=0.92; e.dmg*=1.5; e.xp*=4; }
-  if(kind==='boss'){ e.hp = def.hp*(1+t*0.045); e.maxHp=e.hp; }
+  if(kind==='boss'){ e.hp = def.hp; e.maxHp=e.hp; } // v2.3: final boss HP is set in spawnBoss (per-boss-number scaling)
   enemies.push(e); return e;
 }
 function spawnEnemy(){
   if(enemies.length>230) return;
   const t=timeAlive, roll=Math.random();
   let kind='basic';
+  const splitLim = t<90 ? 0.21 : 0.25;                 // v2.3: reduced splitter weight before 90s
+  const dashLim  = splitLim + (t<120 ? 0.09 : 0.18);   // v2.3: dasher weight halved before 2:00
   if      (roll<0.10 && t>45)  kind='tank';
   else if (roll<0.20 && t>70)  kind='spitter';
-  else if (roll<0.25 && t>40)  kind='splitter';
-  else if (roll<0.43 && t>40)  kind='dasher';
+  else if (roll<splitLim && t>40)  kind='splitter';
+  else if (roll<dashLim && t>75)  kind='dasher';
   else if (roll<0.68 && t>15)  kind='fast';
   const p=spawnPos();
   const elite = t>60 && kind!=='fast' && Math.random()<0.05;
@@ -487,7 +490,7 @@ function spawnBoss(){
   const p=spawnPos();
   bossRef = makeEnemy('boss', p.x, p.y, false);
   lastBossT=timeAlive; bossSpawned++;
-  if(bossSpawned===1){ bossRef.hp*=0.7; bossRef.maxHp*=0.7; } // v2.2: first mini-boss at 70% HP
+  bossRef.hp = bossRef.maxHp = Math.round(1400 * Math.pow(1.6, bossSpawned-1)); // v2.3: first boss 1400 HP (was ~4032), each later boss +60%
   $('bossWrap').classList.remove('hidden');
   announce('⚠ WARNING ⚠','A mini-boss has entered the arena!', true);
 }
@@ -565,6 +568,13 @@ function levelUp(){
 }
 function hurtPlayer(dmg, iframes){
   if(player.hitCd>0 || player.dashTime>0) return;
+  // v2.3 burst guard: the player can lose at most 25 HP in any rolling 1s window, from all sources combined; excess is ignored
+  dmgWindow = dmgWindow.filter(ev => timeAlive - ev.t < 1);
+  let recent=0; for(const ev of dmgWindow) recent+=ev.d;
+  const allowed = 25 - recent;
+  if(allowed<=0) return;
+  dmg = Math.min(dmg, allowed);
+  dmgWindow.push({t:timeAlive, d:dmg});
   player.hp-=dmg; player.hitCd = iframes||0.6; shake=Math.max(shake,6); flashT=0.25;
   burst(player.x,player.y,'#ff3860',12); AudioSys.sfx('hurt');
   if(player.hp<=0){ player.hp=0; updateHud(); gameOver(); }
@@ -737,7 +747,7 @@ function update(dt){
         e.stateT-=dt; e.teleX=Math.cos(a); e.teleY=Math.sin(a);
         if(e.stateT<=0){ e.state=2; e.stateT=0.42; AudioSys.sfx('dash'); }
       } else if(e.state===2){ // charge
-        e.stateT-=dt; e.x+=e.teleX*e.speed*5.2*dt; e.y+=e.teleY*e.speed*5.2*dt;
+        e.stateT-=dt; e.x+=e.teleX*e.speed*4.7*dt; e.y+=e.teleY*e.speed*4.7*dt;
         if(e.stateT<=0){ e.state=3; e.stateT=0.8; }
       } else { e.stateT-=dt; if(e.stateT<=0) e.state=0; }
     } else if(e.kind==='spitter'){
