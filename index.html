@@ -367,7 +367,7 @@ const PART_CAP = 420;
 let state='menu'; // menu | playing | levelup | paused | over
 let player=null, enemies=[], gems=[], heals=[], keys={}, joyVec=null;
 let timeAlive=0, kills=0, score=0, combo=0, comboTimer=0, bestCombo=0;
-let spawnTimer=0, shake=0, reviveUsed=false, bossRef=null, bossTimer=90, nextSwarm=30, flashT=0;
+let spawnTimer=0, shake=0, reviveUsed=false, bossRef=null, bossTimer=90, nextSwarm=30, flashT=0, swarmMult=1;
 let records = {
   time:+(localStorage.getItem('neonBestTime')||localStorage.getItem('neonBest')||0),
   kills:+(localStorage.getItem('neonBestKills')||0),
@@ -406,14 +406,14 @@ const UPGRADES = [
 
 function reset(){
   player = {x:W/2,y:H/2,r:14,hp:100,maxHp:100,speed:238,damage:12,fireRate:0.32,shots:1,pierce:0,
-    magnet:72,regen:0,level:1,xp:0,xpNext:5,fireCd:0,hitCd:0,
+    magnet:72,regen:0,level:1,xp:0,xpNext:3,fireCd:0,hitCd:0,
     critChance:0.05,critMult:2,blades:0,bladeAng:0,
     dashCd:0,dashCdMax:2.5,dashTime:0,dashDirX:1,dashDirY:0,dashDamage:0,lastMoveX:1,lastMoveY:0,
     trail:[],upCounts:{}};
   enemies=[]; gems=[]; heals=[];
   bulletPool.clear(); eprojPool.clear(); partPool.clear(); textPool.clear();
   timeAlive=0; kills=0; score=0; combo=0; comboTimer=0; bestCombo=0;
-  spawnTimer=0; shake=0; reviveUsed=false; bossRef=null; bossTimer=90; nextSwarm=30; flashT=0;
+  spawnTimer=0; shake=0; reviveUsed=false; bossRef=null; bossTimer=90; nextSwarm=30; flashT=0; swarmMult=1;
 }
 
 // ---------- FX helpers ----------
@@ -443,14 +443,14 @@ function announce(big, small, warn){
 
 // ---------- Spawning ----------
 const ENEMY_DEFS = {
-  basic:   {r:15, hp:26, speed:90,  dmg:12, xp:1, spr:'basic'},
-  fast:    {r:10, hp:14, speed:152, dmg:8,  xp:1, spr:'fast'},
-  tank:    {r:26, hp:95, speed:52,  dmg:18, xp:5, spr:'tank'},
-  dasher:  {r:14, hp:34, speed:96,  dmg:14, xp:2, spr:'dasher'},
-  splitter:{r:19, hp:44, speed:74,  dmg:12, xp:2, spr:'splitter'},
-  small:   {r:9,  hp:10, speed:138, dmg:6,  xp:1, spr:'small'},
-  spitter: {r:15, hp:36, speed:82,  dmg:10, xp:3, spr:'spitter'},
-  boss:    {r:44, hp:900, speed:58, dmg:24, xp:25, spr:'boss'}
+  basic:   {r:15, hp:26, speed:90,  dmg:10, xp:1, spr:'basic'},
+  fast:    {r:10, hp:14, speed:152, dmg:7,  xp:1, spr:'fast'},
+  tank:    {r:26, hp:95, speed:52,  dmg:16, xp:5, spr:'tank'},
+  dasher:  {r:14, hp:34, speed:96,  dmg:12, xp:2, spr:'dasher'},
+  splitter:{r:19, hp:44, speed:74,  dmg:10, xp:2, spr:'splitter'},
+  small:   {r:9,  hp:10, speed:138, dmg:5,  xp:1, spr:'small'},
+  spitter: {r:15, hp:36, speed:82,  dmg:9,  xp:3, spr:'spitter'},
+  boss:    {r:44, hp:900, speed:58, dmg:20, xp:25, spr:'boss'}
 };
 function spawnPos(){
   const ang=rand(0,TAU), d=Math.max(W,H)*0.62;
@@ -458,10 +458,10 @@ function spawnPos(){
 }
 function makeEnemy(kind,x,y,elite){
   const def=ENEMY_DEFS[kind], t=timeAlive;
-  const hpScale = 1 + t*0.022 + (kind==='boss' ? t*0.05 : 0);
+  const hpScale = (t<150 ? 1 + t*0.0067 : 2.0 + (t-150)*0.022) + (kind==='boss' ? t*0.05 : 0);
   const e={kind, x, y, r:def.r, hp:def.hp*hpScale, maxHp:def.hp*hpScale,
-    speed:def.speed*rand(0.9,1.1), dmg:def.dmg, xp:def.xp, spr:def.spr,
-    hit:0, elite:!!elite, state:0, stateT:0, fireCd:rand(1.2,2.4), strafe:Math.random()<0.5?1:-1,
+    speed:def.speed*rand(0.9,1.1)*swarmMult, dmg:def.dmg, xp:def.xp, spr:def.spr,
+    hit:0, touchCd:0, elite:!!elite, state:0, stateT:0, fireCd:rand(1.2,2.4), strafe:Math.random()<0.5?1:-1,
     teleX:0, teleY:0, atkCd:rand(2.5,3.5), seed:rand(0,TAU)};
   if(elite){ e.r*=1.55; e.hp*=6; e.maxHp*=6; e.speed*=0.92; e.dmg*=1.5; e.xp*=4; }
   if(kind==='boss'){ e.hp = def.hp*(1+t*0.045); e.maxHp=e.hp; }
@@ -473,9 +473,9 @@ function spawnEnemy(){
   let kind='basic';
   if      (roll<0.10 && t>45)  kind='tank';
   else if (roll<0.20 && t>70)  kind='spitter';
-  else if (roll<0.31 && t>55)  kind='splitter';
+  else if (roll<0.25 && t>40)  kind='splitter';
   else if (roll<0.43 && t>40)  kind='dasher';
-  else if (roll<0.68 && t>18)  kind='fast';
+  else if (roll<0.68 && t>15)  kind='fast';
   const p=spawnPos();
   const elite = t>60 && kind!=='fast' && Math.random()<0.05;
   makeEnemy(kind, p.x, p.y, elite);
@@ -526,7 +526,7 @@ function killEnemy(e){
   const n = Math.min(e.xp, 14);
   for(let g=0;g<n;g++) gems.push({x:e.x+rand(-14,14), y:e.y+rand(-14,14), r:5});
   if(e.elite || e.kind==='boss') heals.push({x:e.x, y:e.y}); // guaranteed bonus drop
-  else if(Math.random()<0.012) heals.push({x:e.x, y:e.y});
+  else if(Math.random() < (e.kind==='tank' ? 0.10 : 0.02)) heals.push({x:e.x, y:e.y}); // heal orb: tanks 10%, other normal enemies 2%
   if(e.kind==='splitter'){ for(let s=0;s<2;s++) makeEnemy('small', e.x+rand(-14,14), e.y+rand(-14,14), false); }
   if(e.kind==='boss'){ bossRef=null; $('bossWrap').classList.add('hidden'); announce('MINI-BOSS DOWN!','+500 score · bonus loot dropped'); }
 }
@@ -558,9 +558,9 @@ function levelUp(){
   }
   $('levelScreen').classList.remove('hidden');
 }
-function hurtPlayer(dmg){
+function hurtPlayer(dmg, iframes){
   if(player.hitCd>0 || player.dashTime>0) return;
-  player.hp-=dmg; player.hitCd=0.55; shake=Math.max(shake,6); flashT=0.25;
+  player.hp-=dmg; player.hitCd = iframes||0.6; shake=Math.max(shake,6); flashT=0.25;
   burst(player.x,player.y,'#ff3860',12); AudioSys.sfx('hurt');
   if(player.hp<=0){ player.hp=0; updateHud(); gameOver(); }
 }
@@ -625,7 +625,7 @@ $('btnDash').addEventListener('mousedown',e=>{ e.preventDefault(); tryDash(); })
 function update(dt){
   timeAlive+=dt;
   // swarm announcements + boss schedule
-  if(timeAlive>=nextSwarm){ nextSwarm+=30; announce('THE SWARM INTENSIFIES','They are getting faster…'); }
+  if(timeAlive>=nextSwarm){ nextSwarm+=30; swarmMult=Math.min(1.20, swarmMult+0.05); announce('THE SWARM INTENSIFIES','They are getting faster…'); }
   bossTimer-=dt;
   if(bossTimer<=0){ bossTimer=90;
     if(!bossRef){ AudioSys.sfx('bossWarn'); announce('⚠ WARNING ⚠','Something big is coming…', true);
@@ -633,6 +633,7 @@ function update(dt){
   }
   // combo decay
   if(comboTimer>0){ comboTimer-=dt; if(comboTimer<=0) combo=0; }
+  if(combo>bestCombo) bestCombo=combo; // track the run's true max combo every frame, not only at kill time
 
   // --- movement & dash ---
   let mx=0,my=0;
@@ -665,8 +666,9 @@ function update(dt){
 
   // --- spawning ---
   spawnTimer-=dt;
-  const interval=Math.max(0.26, 1.12 - timeAlive*0.0075);
-  if(spawnTimer<=0){ spawnTimer=interval; spawnEnemy(); if(timeAlive>90 && Math.random()<0.55) spawnEnemy(); if(timeAlive>210 && Math.random()<0.4) spawnEnemy(); }
+  const interval = timeAlive<150 ? Math.max(0.55, 1.12 - timeAlive*0.0023)
+                                 : Math.max(0.26, 0.775 - (timeAlive-150)*0.0075);
+  if(spawnTimer<=0){ spawnTimer=interval; spawnEnemy(); if(timeAlive>150 && Math.random()<0.55) spawnEnemy(); if(timeAlive>300 && Math.random()<0.4) spawnEnemy(); }
 
   // --- auto fire ---
   player.fireCd-=dt;
@@ -716,7 +718,7 @@ function update(dt){
 
   // --- enemies AI ---
   for(const e of [...enemies]){
-    e.hit-=dt; if(e.bladeCd>0) e.bladeCd-=dt;
+    e.hit-=dt; if(e.bladeCd>0) e.bladeCd-=dt; if(e.touchCd>0) e.touchCd-=dt;
     const a=Math.atan2(player.y-e.y, player.x-e.x);
     const d=Math.sqrt(dist2(e,player));
     if(e.kind==='dasher'){
@@ -753,7 +755,10 @@ function update(dt){
     }
     e.x=clamp(e.x, e.r, W-e.r); e.y=clamp(e.y, e.r, H-e.r);
     const rr=e.r+player.r;
-    if(dist2(e,player)<rr*rr){ hurtPlayer(e.dmg); if(state!=='playing') return; }
+    if(dist2(e,player)<rr*rr && e.touchCd<=0){ // contact hit: per-enemy 0.9s cooldown + 0.75s player i-frames, so a crowd cannot melt HP
+      const hpBefore=player.hp; hurtPlayer(e.dmg, 0.75);
+      if(player.hp<hpBefore) e.touchCd=0.9;
+      if(state!=='playing') return; }
   }
 
   // --- gems & heals ---
@@ -795,7 +800,7 @@ function updateHud(){
   $('stScore').textContent=Math.floor(score);
   $('comboWrap').classList.toggle('hidden', combo<2);
   if(combo>=2) $('comboTxt').textContent='x'+combo;
-  $('dashBar').style.width=(100 - player.dashCd/player.dashCdMax*100)+'%';
+  $('dashBar').style.width=(clamp(1 - player.dashCd/player.dashCdMax, 0, 1)*100)+'%'; // clamped: stays accurate even if Dash Mastery shrinks dashCdMax mid-cooldown
   $('dashBar').style.background = player.dashCd<=0 ? 'linear-gradient(90deg,#69f0ae,#2de2ff)' : 'linear-gradient(90deg,#2de2ff,#7c4dff)';
 }
 
@@ -929,6 +934,9 @@ function loop(now){
 // ---------- Buttons / flow ----------
 function startGame(){
   reset();
+  // fully clear any leftover announcement banner from the previous run
+  clearTimeout(bannerTO); bannerTO=null;
+  $('banner').style.opacity=0; $('bannerBig').textContent=''; $('bannerSmall').textContent='';
   $('startScreen').classList.add('hidden');
   $('overScreen').classList.add('hidden');
   $('pauseScreen').classList.add('hidden');
