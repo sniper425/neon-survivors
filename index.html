@@ -92,7 +92,7 @@
     <span>💀 Best Kills <b id="recKills">0</b></span>
     <span>🏅 Best Score <b id="recScore">0</b></span>
   </div>
-  <p id="adNote">Neon Survivors v2.4 · CrazyGames SDK integrated — real ads only run on CrazyGames</p>
+  <p id="adNote">Neon Survivors v2.3 · CrazyGames SDK integrated — real ads only run on CrazyGames</p>
 </div>
 
 <div id="levelScreen" class="overlay hidden">
@@ -467,7 +467,7 @@ function makeEnemy(kind,x,y,elite){
     speed:def.speed*rand(0.9,1.1)*spdM, dmg:def.dmg, xp:def.xp, spr:def.spr,
     hit:0, touchCd:0, elite:!!elite, state:0, stateT:0, fireCd:rand(1.2,2.4), strafe:Math.random()<0.5?1:-1,
     teleX:0, teleY:0, atkCd:rand(2.5,3.5), seed:rand(0,TAU)};
-  if(elite){ e.r*=1.55; e.hp*=6; e.maxHp*=6; e.speed*=0.92; e.dmg*=1.3; e.xp*=4; } // v2.4: elite dmg x1.3 (was x1.5)
+  if(elite){ e.r*=1.55; e.hp*=6; e.maxHp*=6; e.speed*=0.92; e.dmg*=1.5; e.xp*=4; }
   if(kind==='boss'){ e.hp = def.hp; e.maxHp=e.hp; } // v2.3: final boss HP is set in spawnBoss (per-boss-number scaling)
   enemies.push(e); return e;
 }
@@ -483,7 +483,7 @@ function spawnEnemy(){
   else if (roll<dashLim && t>75)  kind='dasher';
   else if (roll<0.68 && t>15)  kind='fast';
   const p=spawnPos();
-  const elite = t>90 && kind!=='fast' && Math.random()<0.04; // v2.4: elites from 90s (was 60s), 4% (was 5%)
+  const elite = t>60 && kind!=='fast' && Math.random()<0.05;
   makeEnemy(kind, p.x, p.y, elite);
 }
 function spawnBoss(){
@@ -568,10 +568,10 @@ function levelUp(){
 }
 function hurtPlayer(dmg, iframes){
   if(player.hitCd>0 || player.dashTime>0) return;
-  // v2.3 burst guard (v2.4: cap 22): the player can lose at most 22 HP in any rolling 1s window, from all sources combined; excess is ignored
+  // v2.3 burst guard: the player can lose at most 25 HP in any rolling 1s window, from all sources combined; excess is ignored
   dmgWindow = dmgWindow.filter(ev => timeAlive - ev.t < 1);
   let recent=0; for(const ev of dmgWindow) recent+=ev.d;
-  const allowed = 22 - recent;
+  const allowed = 25 - recent;
   if(allowed<=0) return;
   dmg = Math.min(dmg, allowed);
   dmgWindow.push({t:timeAlive, d:dmg});
@@ -643,7 +643,7 @@ function update(dt){
   if(timeAlive>=nextSwarm){ // v2.2: never stack a swarm-intensify on a boss spawn — hold it until 10s after the boss enters
     if(timeAlive-lastBossT<10) nextSwarm=lastBossT+10;
     else if(bossTimer<=12) nextSwarm=timeAlive+bossTimer+12;
-    else { nextSwarm+=30; swarmMult=Math.min(1.12, swarmMult+0.05); announce('THE SWARM INTENSIFIES','They are getting faster…'); } } // v2.4: swarm speed cap +12% (was +20%)
+    else { nextSwarm+=30; swarmMult=Math.min(1.20, swarmMult+0.05); announce('THE SWARM INTENSIFIES','They are getting faster…'); } }
   bossTimer-=dt;
   if(bossTimer<=0){ bossTimer=90;
     if(!bossRef){ AudioSys.sfx('bossWarn'); announce('⚠ WARNING ⚠','Something big is coming…', true);
